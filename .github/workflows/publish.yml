@@ -12,6 +12,10 @@ on:
         description: "Publish even if the number of jobs dropped sharply"
         type: boolean
         default: false
+      photos:
+        description: "Pick new sector photos now (normally weekly)"
+        type: boolean
+        default: false
   workflow_call:
 
 permissions:
@@ -29,6 +33,7 @@ jobs:
     timeout-minutes: 15
     env:
       FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      REFRESH_PHOTOS: ${{ inputs.photos && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

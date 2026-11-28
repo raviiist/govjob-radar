@@ -5,6 +5,7 @@ Runs every 2 hours and right after the nightly crawl, so jobs approved in the
 Admin tab reach users within about 2 hours.
 """
 import argparse
+import os
 import json
 import sys
 import urllib.request
@@ -31,7 +32,7 @@ def previous_count(feed_base: str | None):
         return None
 
 
-def refresh_photos(store, dry_run: bool) -> dict:
+def refresh_photos(store, dry_run: bool, force: bool = False) -> dict:
     """Free-licence sector photos (Wikimedia Commons), refreshed once a week; links + credits only."""
     from datetime import datetime
     cur = store.get_status("images") or {}
@@ -39,7 +40,7 @@ def refresh_photos(store, dry_run: bool) -> dict:
         age = (now_utc() - datetime.fromisoformat(cur.get("updated_at"))).days
     except (TypeError, ValueError):
         age = 999
-    if dry_run or (age < 7 and cur.get("sectors")):
+    if dry_run or (age < 7 and cur.get("sectors") and not force):
         return cur.get("sectors") or {}
     try:
         from govjob import images
@@ -51,6 +52,9 @@ def refresh_photos(store, dry_run: bool) -> dict:
         store.set_status("images", {"updated_at": iso(now_utc()), "sectors": sectors})
         store.resolve("PHOTOS_FAILED")
         print(f"sector photos refreshed: {sum(len(v) for v in sectors.values())} for {len(sectors)} sectors")
+        for k, v in sectors.items():
+            for ph in v:
+                print(f"  photo {k}: {ph.get('title')} | {ph.get('credit')}")
     if problems:
         store.flag("PHOTOS_PARTIAL", "Some sectors have no photo (the app shows artwork instead): "
                    + "; ".join(problems)[:900], severity="info")
@@ -70,7 +74,7 @@ def main():
     cfg = load_sources(HERE / "config" / "sources.yaml")
     store = MemoryStore(a.state_file) if a.dry_run else FirestoreStore()
     jobs = store.load_jobs()
-    photos = refresh_photos(store, a.dry_run)
+    photos = refresh_photos(store, a.dry_run, force=os.environ.get("REFRESH_PHOTOS") == "1")
     feed, meta = publish.build(jobs, cfg, photos)
 
     problems = publish.validate(feed)
