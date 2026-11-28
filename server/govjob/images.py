@@ -32,7 +32,7 @@ QUERIES = {
     "other": ["India Gate New Delhi", "Indian government building"],
 }
 FREE = re.compile(r"^(cc[- ]?by(-sa)?([- ][\d.]+)?|cc0|public domain|pd|godl|gfdl)", re.I)
-SKIP = re.compile(r"logo|emblem|seal|flag|map|stamp|coat of arms|insignia|badge|symbol|icon|svg|diagram|chart",
+SKIP = re.compile(r"minister|shri |prime minister|president|governor|chief justice|portrait|meets|inaugurat|logo|emblem|seal|flag|map|stamp|coat of arms|insignia|badge|symbol|icon|svg|diagram|chart",
                   re.I)
 PER_SECTOR = 3
 
