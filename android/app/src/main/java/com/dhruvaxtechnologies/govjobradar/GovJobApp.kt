@@ -1,6 +1,7 @@
 package com.dhruvaxtechnologies.govjobradar
 
 import android.app.Application
+import okio.Path.Companion.toOkioPath
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.WorkInfo
 import com.dhruvaxtechnologies.govjobradar.admin.AdminRepo
@@ -15,7 +16,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-class GovJobApp : Application() {
+class GovJobApp : Application(), coil3.SingletonImageLoader.Factory {
+    /** Photos load from Wikimedia onto the phone; at most 60 MB kept in the phone's cache. */
+    override fun newImageLoader(context: coil3.PlatformContext): coil3.ImageLoader = coil3.ImageLoader.Builder(context)
+        .diskCache {
+            coil3.disk.DiskCache.Builder()
+                .directory(context.cacheDir.resolve("photos").toOkioPath())
+                .maxSizeBytes(60L * 1024 * 1024).build()
+        }
+        .build()
+
     lateinit var prefs: Prefs
     lateinit var repo: Repository
     lateinit var reporter: Reporter

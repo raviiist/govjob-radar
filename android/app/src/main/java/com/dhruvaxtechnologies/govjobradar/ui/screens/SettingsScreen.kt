@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(nav: NavHostController) {
     val ctx = LocalContext.current
@@ -62,6 +62,27 @@ fun SettingsScreen(nav: NavHostController) {
                 if (unlocked) "Thank you for your support" else app.billing.trialDaysLeft().let {
                     if (it > 0) "Free trial: $it day(s) left · restore an earlier purchase here" else "Free trial ended · or restore an earlier purchase"
                 }) { nav.navigate("unlock") }
+            val prof by app.prefs.profile.collectAsState()
+            SectionTitle("Appearance")
+            Text("Theme", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelLarge)
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                listOf("system" to "Phone setting", "light" to "Light", "dark" to "Dark").forEach { (k, v) ->
+                    androidx.compose.material3.FilterChip(prof.theme == k, { app.prefs.saveProfile(prof.copy(theme = k)) }, { Text(v) })
+                }
+            }
+            Text("Photos", Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge)
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                listOf("always" to "Always", "wifi" to "Wi-Fi only", "off" to "Off").forEach { (k, v) ->
+                    androidx.compose.material3.FilterChip(prof.photos == k, { app.prefs.saveProfile(prof.copy(photos = k)) }, { Text(v) })
+                }
+            }
+            Text("Free-licence photos from Wikimedia Commons (credited), about 50–150 KB each, kept only in a small " +
+                "cache on this phone. With photos off, the app shows its own artwork.",
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            HorizontalDivider(Modifier.padding(top = 8.dp))
             if (!Notifier.allowed(ctx)) Row("Notifications are off", "Tap to allow reminders and the morning summary") {
                 ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

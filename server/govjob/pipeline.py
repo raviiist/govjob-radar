@@ -60,7 +60,7 @@ class RunStats:
 
 class Nightly:
     def __init__(self, store, sources_cfg: dict, gemini: ai_mod.Gemini | None, fetcher: Fetcher | None = None,
-                 run_url: str | None = None, today: date | None = None, renderer=None):
+                 run_url: str | None = None, today: date | None = None, renderer=None, photos: bool = False):
         self.store = store
         self.cfg = sources_cfg
         self.defaults = sources_cfg.get("defaults", {})
@@ -73,6 +73,7 @@ class Nightly:
         self.settings = store.get_settings()
         self.ai_stopped_reason: str | None = None
         self.renderer = renderer          # headless browser for JavaScript sites (optional)
+        self.photos = photos              # refresh sector photos from Wikimedia (weekly)
 
     # ------------------------------------------------------------------ helpers
     def flag(self, code, msg, **kw):
@@ -151,6 +152,31 @@ class Nightly:
             "fetch": dict(self.fetch.stats),
         })
         return s
+
+    # ------------------------------------------------------------------ sector photos
+    def refresh_photos(self, force: bool = False):
+        """Weekly: free-licence sector photos from Wikimedia Commons (links + credits only)."""
+        from . import images
+        cur = self.store.get_status("images")
+        try:
+            age = (now_utc() - datetime.fromisoformat(cur.get("updated_at"))).days
+        except (TypeError, ValueError):
+            age = 999
+        if age < 7 and cur.get("sectors") and not force:
+            return
+        try:
+            sectors, problems = images.collect()
+        except Exception as e:
+            self.flag("PHOTOS_FAILED", f"Could not refresh sector photos: {e}", severity="info")
+            return
+        if sectors:
+            self.store.set_status("images", {"updated_at": iso(now_utc()), "sectors": sectors})
+            self.store.resolve("PHOTOS_FAILED")
+            print(f"sector photos refreshed: {sum(len(v) for v in sectors.values())} photos for {len(sectors)} sectors",
+                  flush=True)
+        if problems:
+            self.flag("PHOTOS_PARTIAL", "Some sectors have no photo (the app shows artwork instead): "
+                      + "; ".join(problems)[:900], severity="info")
 
     # ------------------------------------------------------------------ crawling
     def _try_listing(self, url: str, render: bool = False):

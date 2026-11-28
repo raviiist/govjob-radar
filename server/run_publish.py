@@ -31,6 +31,32 @@ def previous_count(feed_base: str | None):
         return None
 
 
+def refresh_photos(store, dry_run: bool) -> dict:
+    """Free-licence sector photos (Wikimedia Commons), refreshed once a week; links + credits only."""
+    from datetime import datetime
+    cur = store.get_status("images") or {}
+    try:
+        age = (now_utc() - datetime.fromisoformat(cur.get("updated_at"))).days
+    except (TypeError, ValueError):
+        age = 999
+    if dry_run or (age < 7 and cur.get("sectors")):
+        return cur.get("sectors") or {}
+    try:
+        from govjob import images
+        sectors, problems = images.collect()
+    except Exception as e:
+        store.flag("PHOTOS_FAILED", f"Could not refresh sector photos: {e}", severity="info")
+        return cur.get("sectors") or {}
+    if sectors:
+        store.set_status("images", {"updated_at": iso(now_utc()), "sectors": sectors})
+        store.resolve("PHOTOS_FAILED")
+        print(f"sector photos refreshed: {sum(len(v) for v in sectors.values())} for {len(sectors)} sectors")
+    if problems:
+        store.flag("PHOTOS_PARTIAL", "Some sectors have no photo (the app shows artwork instead): "
+                   + "; ".join(problems)[:900], severity="info")
+    return sectors or cur.get("sectors") or {}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
@@ -44,7 +70,8 @@ def main():
     cfg = load_sources(HERE / "config" / "sources.yaml")
     store = MemoryStore(a.state_file) if a.dry_run else FirestoreStore()
     jobs = store.load_jobs()
-    feed, meta = publish.build(jobs, cfg)
+    photos = refresh_photos(store, a.dry_run)
+    feed, meta = publish.build(jobs, cfg, photos)
 
     problems = publish.validate(feed)
     if problems:

@@ -29,7 +29,7 @@ def public(job: dict) -> dict:
     return out
 
 
-def build(jobs: dict[str, dict], sources_cfg: dict) -> tuple[dict, dict]:
+def build(jobs: dict[str, dict], sources_cfg: dict, photos: dict | None = None) -> tuple[dict, dict]:
     now = now_utc()
     live = [public(j) for j in jobs.values() if j.get("status") in SHOWN]
     live.sort(key=lambda j: (j.get("last_date") or "9999", j["title"]))
@@ -44,7 +44,10 @@ def build(jobs: dict[str, dict], sources_cfg: dict) -> tuple[dict, dict]:
     sources = [{"id": s["id"], "name": s["name"], "level": s["level"], "state": s.get("state"),
                 "home": s["home"]} for s in sources_cfg["sources"]]
     feed = {"schema": FEED_SCHEMA_VERSION, "generated_at": iso(now), "jobs": live, "archive": archive,
-            "sources": sources}
+            "sources": sources,
+            # sector -> [{url, credit, page}] free-licence photos (loaded by phones from Wikimedia)
+            "photos": {k: [{"url": p["url"], "credit": p["credit"], "page": p.get("page", "")} for p in v]
+                       for k, v in (photos or {}).items()}}
     body = json.dumps(feed, ensure_ascii=False, separators=(",", ":"))
     meta = {"schema": FEED_SCHEMA_VERSION, "generated_at": feed["generated_at"], "count": len(live),
             "archive_count": len(archive), "hash": sha(json.dumps(live, sort_keys=True), 20),

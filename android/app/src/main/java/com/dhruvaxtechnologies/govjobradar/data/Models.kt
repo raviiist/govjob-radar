@@ -87,12 +87,16 @@ data class SourceInfo(
 )
 
 @Serializable
+data class Photo(val url: String = "", val credit: String = "", val page: String = "")
+
+@Serializable
 data class Feed(
     val schema: Int = 1,
     @SerialName("generated_at") val generatedAt: String = "",
     val jobs: List<Job> = emptyList(),
     val archive: List<Job> = emptyList(),
     val sources: List<SourceInfo> = emptyList(),
+    val photos: Map<String, List<Photo>> = emptyMap(),
 )
 
 @Serializable

@@ -53,7 +53,7 @@ def main():
     from govjob.render import Renderer
     renderer = Renderer(enabled=not a.no_render)
     try:
-        stats = Nightly(store, cfg, gem, run_url=run_url(), renderer=renderer).run(only=a.only)
+        stats = Nightly(store, cfg, gem, run_url=run_url(), renderer=renderer, photos=not a.dry_run).run(only=a.only)
     finally:
         renderer.close()
     print(f"pages rendered with the headless browser: {renderer.pages} (failed: {renderer.failures})" +

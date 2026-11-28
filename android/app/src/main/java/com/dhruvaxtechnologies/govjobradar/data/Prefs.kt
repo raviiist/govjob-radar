@@ -19,6 +19,8 @@ data class Profile(
     val notifyNew: Boolean = true,
     val notifyOnlyEligible: Boolean = false,
     val wifiOnly: Boolean = false,
+    val theme: String = "system",        // system | light | dark
+    val photos: String = "always",       // always | wifi | off
 )
 
 /** Everything kept on the phone. Nothing here is uploaded. */
@@ -44,6 +46,8 @@ class Prefs(context: Context) {
         notifyNew = sp.getBoolean("notify", true),
         notifyOnlyEligible = sp.getBoolean("notify_elig", false),
         wifiOnly = sp.getBoolean("wifi_only", false),
+        theme = sp.getString("theme", "system") ?: "system",
+        photos = sp.getString("photos", "always") ?: "always",
     )
 
     fun saveProfile(p: Profile) {
@@ -54,6 +58,7 @@ class Prefs(context: Context) {
             .putBoolean("pwd", p.pwd).putBoolean("esm", p.exServiceman).putInt("pay", p.payLevel ?: 0)
             .putBoolean("notify", p.notifyNew).putBoolean("notify_elig", p.notifyOnlyEligible)
             .putBoolean("wifi_only", p.wifiOnly)
+            .putString("theme", p.theme).putString("photos", p.photos)
             .apply()
         _profile.value = p
     }

@@ -339,3 +339,29 @@ def test_only_government_endings_are_trusted():
     assert not domain_allowed("https://xyzcollege.ac.in/a.pdf", home, [], suf)       # private colleges use .ac.in
     assert domain_allowed("https://careers.ntpc.co.in/a", "https://careers.ntpc.co.in", ["ntpc.co.in"], suf)
     assert not domain_allowed("https://ntpc-careers.co.in/a", "https://careers.ntpc.co.in", ["ntpc.co.in"], suf)
+
+
+def test_photo_filter_keeps_only_free_landscape_non_logo():
+    from govjob import images
+
+    class R:
+        def raise_for_status(self): pass
+
+        def json(self):
+            def page(title, lic, w=1600, h=900):
+                return {"title": title, "imageinfo": [{"thumburl": f"https://upload.wikimedia.org/{title}", "width": w,
+                        "height": h, "descriptionurl": "https://commons.wikimedia.org/wiki/" + title,
+                        "extmetadata": {"LicenseShortName": {"value": lic}, "Artist": {"value": "<a>Someone</a>"}}}]}
+            return {"query": {"pages": {
+                "1": page("File:Train.jpg", "CC BY-SA 4.0"),
+                "2": page("File:Railway logo.jpg", "CC BY-SA 4.0"),            # logo -> skipped
+                "3": page("File:Station.jpg", "All rights reserved"),          # not free -> skipped
+                "4": page("File:Tall.jpg", "CC0", w=900, h=1600),              # portrait -> skipped
+                "5": page("File:Parade.jpg", "GODL-India"),
+            }}}
+
+    class S:
+        def get(self, *a, **k): return R()
+    got = images.search(S(), "x")
+    assert [g["title"] for g in got] == ["File:Train.jpg", "File:Parade.jpg"]
+    assert got[0]["credit"].startswith("Someone · CC BY-SA 4.0")

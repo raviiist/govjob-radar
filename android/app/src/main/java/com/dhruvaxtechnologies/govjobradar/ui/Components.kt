@@ -93,37 +93,43 @@ fun deadlineText(job: Job): String {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun JobCard(job: Job, profile: Profile, saved: Boolean, onSave: () -> Unit, onClick: () -> Unit) {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.dhruvaxtechnologies.govjobradar.GovJobApp
     val sector = Catalog.sector(job.sector)
     Card(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(2.dp),
     ) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(sector.tint.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center) {
-                    Icon(sector.icon, null, tint = sector.tint, modifier = Modifier.size(24.dp))
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(job.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(job.organisation + (job.state?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                IconButton(onClick = onSave, modifier = Modifier.size(36.dp)) {
-                    Icon(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                        contentDescription = if (saved) "Saved" else "Save", tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth().height(112.dp)) {
+            JobPhoto(app, job, Modifier.fillMaxSize(), iconSize = 40.dp)
+            FlowRow(Modifier.align(Alignment.TopStart).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (job.isNew()) Badge("NEW", MaterialTheme.colorScheme.primary)
                 if (job.extended) Badge("DATE EXTENDED", Warn)
-                if (job.awaitingExtension) Badge("CHECKING EXTENSION", MaterialTheme.colorScheme.outline)
+                if (job.awaitingExtension) Badge("CHECKING EXTENSION", Color(0xFF546E7A))
                 if (job.isDeputation) Badge("DEPUTATION", Color(0xFF6A1B9A))
+            }
+            Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(38.dp).clip(RoundedCornerShape(50))
+                .background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
+                IconButton(onClick = onSave, modifier = Modifier.size(38.dp)) {
+                    Icon(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = if (saved) "Saved" else "Save", tint = Color.White)
+                }
+            }
+            Row(Modifier.align(Alignment.BottomStart).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(sector.icon, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(sector.label, color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Column(Modifier.padding(14.dp)) {
+            Text(job.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(job.organisation + (job.state?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (Eligibility.likelyEligible(job, profile) == true) Badge("LIKELY ELIGIBLE", Ok)
                 job.totalVacancies?.let { SoftChip("$it posts") }
                 job.payLevelMin?.let { lo -> SoftChip(if (job.payLevelMax != null && job.payLevelMax != lo) "Level $lo–${job.payLevelMax}" else "Level $lo") }

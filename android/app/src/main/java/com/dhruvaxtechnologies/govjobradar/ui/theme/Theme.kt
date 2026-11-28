@@ -46,6 +46,7 @@ private val AppShapes = androidx.compose.material3.Shapes(
 )
 
 @Composable
-fun GovJobTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, typography = Type, shapes = AppShapes, content = content)
+fun GovJobTheme(theme: String = "system", content: @Composable () -> Unit) {
+    val dark = when (theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
+    MaterialTheme(colorScheme = if (dark) Dark else Light, typography = Type, shapes = AppShapes, content = content)
 }

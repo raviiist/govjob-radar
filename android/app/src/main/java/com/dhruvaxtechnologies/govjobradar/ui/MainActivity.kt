@@ -38,9 +38,9 @@ class MainActivity : ComponentActivity() {
         readIntent(intent)
         val app = application as GovJobApp
         setContent {
-            GovJobTheme {
+            val profile by app.prefs.profile.collectAsState()
+            GovJobTheme(profile.theme) {
                 val nav = rememberNavController()
-                val profile by app.prefs.profile.collectAsState()
                 AppNav(nav, start = if (profile.onboarded) "home/central" else "onboarding")
                 val job by pendingJob
                 val tab by pendingTab

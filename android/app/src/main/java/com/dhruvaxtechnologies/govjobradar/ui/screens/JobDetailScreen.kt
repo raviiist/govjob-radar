@@ -99,11 +99,9 @@ fun JobDetailScreen(nav: NavHostController, id: String) {
             return@Scaffold
         }
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState())) {
-            val sec = Catalog.sector(job.sector)
-            Column(Modifier.fillMaxWidth().background(
-                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(sec.tint.copy(alpha = 0.16f), Color.Transparent)))
-                .padding(16.dp)) {
-                Icon(sec.icon, null, tint = sec.tint, modifier = Modifier.padding(bottom = 6.dp))
+            com.dhruvaxtechnologies.govjobradar.ui.JobPhoto(app, job,
+                Modifier.fillMaxWidth().height(200.dp), iconSize = 64.dp, showCredit = true)
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 Text(job.title, style = MaterialTheme.typography.titleLarge)
                 Text(job.organisation + (job.state?.let { " · $it" } ?: ""), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 job.advtNo?.let { Text("Advt. No. $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
