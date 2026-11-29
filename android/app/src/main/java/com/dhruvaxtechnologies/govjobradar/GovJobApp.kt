@@ -19,11 +19,21 @@ import kotlinx.coroutines.launch
 class GovJobApp : Application(), coil3.SingletonImageLoader.Factory {
     /** Photos load from Wikimedia onto the phone; at most 60 MB kept in the phone's cache. */
     override fun newImageLoader(context: coil3.PlatformContext): coil3.ImageLoader = coil3.ImageLoader.Builder(context)
+        .components {
+            // Wikimedia refuses picture requests from apps that don't say who they are.
+            add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = {
+                okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+                    chain.proceed(chain.request().newBuilder()
+                        .header("User-Agent", "GovJobRadar/${BuildConfig.VERSION_NAME} (Android; https://github.com/raviiist/govjob-radar)").build())
+                }.build()
+            }))
+        }
         .diskCache {
             coil3.disk.DiskCache.Builder()
                 .directory(context.cacheDir.resolve("photos").toOkioPath())
                 .maxSizeBytes(60L * 1024 * 1024).build()
         }
+        .crossfade(true)
         .build()
 
     lateinit var prefs: Prefs

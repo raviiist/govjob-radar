@@ -87,6 +87,7 @@ fun SearchScreen(nav: NavHostController) {
     val words = q.lowercase().split(" ").filter { it.length >= 2 }
     val results = if (words.isEmpty()) emptyList() else feed.jobs.filter { j ->
         val hay = listOf(j.title, j.organisation, j.sourceName, j.state, j.advtNo, j.location, j.qualificationSummary,
+            com.dhruvaxtechnologies.govjobradar.data.Catalog.sector(j.sector).label, if (j.isDeputation) "deputation" else "",
             j.posts.joinToString { it.name }).joinToString(" ").lowercase()
         words.all { it in hay }
     }

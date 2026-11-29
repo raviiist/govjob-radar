@@ -39,6 +39,11 @@ class LegacyTLSAdapter(HTTPAdapter):
         return super().init_poolmanager(*args, **kwargs)
 
 
+def looks_like_pdf(content: bytes | None) -> bool:
+    """True for real PDF bytes (allowing a little junk before the header, as some servers send)."""
+    return bool(content) and b"%PDF-" in content[:1024]
+
+
 @dataclass
 class Fetched:
     url: str
@@ -57,7 +62,7 @@ class Fetched:
 
     @property
     def is_pdf(self) -> bool:
-        return "pdf" in self.content_type.lower() or self.content[:5] == b"%PDF-"
+        return "pdf" in self.content_type.lower() or looks_like_pdf(self.content)
 
     def text(self) -> str:
         for enc in ("utf-8", "cp1252", "latin-1"):

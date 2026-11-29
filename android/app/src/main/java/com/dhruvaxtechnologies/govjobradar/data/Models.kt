@@ -72,6 +72,10 @@ data class Job(
 
     fun daysLeft(today: LocalDate = LocalDate.now()): Long? = last?.let { ChronoUnit.DAYS.between(today, it) }
 
+    /** Days until applications open (only when the opening date is still ahead). */
+    fun opensIn(today: LocalDate = LocalDate.now()): Long? = startDate?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
+        ?.let { ChronoUnit.DAYS.between(today, it) }?.takeIf { it > 0 }
+
     fun isNew(today: LocalDate = LocalDate.now()): Boolean = firstSeen?.let {
         runCatching { ChronoUnit.DAYS.between(LocalDate.parse(it.take(10)), today) <= 3 }.getOrDefault(false)
     } ?: false

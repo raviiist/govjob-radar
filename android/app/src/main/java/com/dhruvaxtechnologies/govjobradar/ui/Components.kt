@@ -85,6 +85,7 @@ fun deadlineText(job: Job): String {
     val d = job.daysLeft() ?: return job.lastDateNote?.let { "Last date: $it" } ?: "Last date: see notice"
     return when {
         job.awaitingExtension || d < 0 -> "Closed ${fmtDate(job.lastDate)}"
+        job.opensIn() != null -> "Opens ${fmtDate(job.startDate)} · last date ${fmtDate(job.lastDate)}"
         d == 0L -> "Last date TODAY"
         d == 1L -> "Last date tomorrow"
         else -> "$d days left · ${fmtDate(job.lastDate)}"
@@ -109,6 +110,7 @@ fun JobCard(job: Job, profile: Profile, saved: Boolean, onSave: () -> Unit, onCl
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (job.isNew()) Badge("NEW", MaterialTheme.colorScheme.primary)
                 if (job.extended) Badge("DATE EXTENDED", Warn)
+                if (job.opensIn() != null) Badge("OPENS SOON", Color(0xFF1565C0))
                 if (job.awaitingExtension) Badge("CHECKING EXTENSION", Color(0xFF546E7A))
                 if (job.isDeputation) Badge("DEPUTATION", Color(0xFF6A1B9A))
             }

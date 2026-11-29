@@ -2,6 +2,7 @@ package com.dhruvaxtechnologies.govjobradar.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,6 +67,10 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import com.dhruvaxtechnologies.govjobradar.GovJobApp
@@ -128,26 +133,6 @@ fun HomeScreen(nav: NavHostController, initialTab: String) {
     }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("GovJob Radar", fontWeight = FontWeight.Bold)
-                        Text(updatedLabel(feed.generatedAt), style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f))
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimary, actionIconContentColor = MaterialTheme.colorScheme.onPrimary),
-                actions = {
-                    if (refreshing) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                    else IconButton(onClick = { refresh() }) { Icon(Icons.Outlined.Refresh, "Update now") }
-                    IconButton(onClick = { nav.navigate("search") }) { Icon(Icons.Outlined.Search, "Search") }
-                    if (isAdmin) IconButton(onClick = { nav.navigate("admin") }) { Icon(Icons.Filled.AdminPanelSettings, "Admin") }
-                    IconButton(onClick = { nav.navigate("settings") }) { Icon(Icons.Outlined.Settings, "Settings") }
-                },
-            )
-        },
         bottomBar = {
             NavigationBar {
                 listOf(
@@ -161,10 +146,12 @@ fun HomeScreen(nav: NavHostController, initialTab: String) {
             }
         },
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
+        val unlocked by app.billing.unlocked.collectAsState()
+        val header: @Composable () -> Unit = {
             Column {
+                AppHeader(app, feed.generatedAt, feed.jobs, refreshing, isAdmin, onRefresh = { refresh() },
+                    onSearch = { nav.navigate("search") }, onAdmin = { nav.navigate("admin") }, onSettings = { nav.navigate("settings") })
                 refreshMsg?.let { InfoBanner(it, MaterialTheme.colorScheme.error) { refreshMsg = null } }
-                val unlocked by app.billing.unlocked.collectAsState()
                 if (!unlocked && !isAdmin) {
                     val d = app.billing.trialDaysLeft()
                     // Deliberately quiet: small, light text.
@@ -173,17 +160,74 @@ fun HomeScreen(nav: NavHostController, initialTab: String) {
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (d > 0) 0.55f else 0.8f))
                 }
-                if (feed.jobs.isEmpty() && feed.generatedAt.isEmpty()) {
+            }
+        }
+        Box(Modifier.padding(bottom = pad.calculateBottomPadding()).fillMaxSize()) {
+            if (feed.jobs.isEmpty() && feed.generatedAt.isEmpty()) {
+                Column {
+                    header()
                     EmptyState(if (refreshing) "Getting the latest jobs…" else "No jobs downloaded yet",
                         "Jobs are updated every night from official websites.")
-                } else when (tab) {
-                    "central" -> CentralTab(nav, feed.jobs, profile)
-                    "state" -> StateTab(nav, feed.jobs, profile.homeState)
-                    "deputation" -> DeputationTab(nav, feed.jobs, app, saved)
-                    else -> MyJobsTab(nav, app, saved, initialTab == "new")
+                }
+            } else when (tab) {
+                "central" -> CentralTab(nav, feed.jobs, profile, header)
+                "state" -> StateTab(nav, feed.jobs, profile.homeState, header)
+                "deputation" -> DeputationTab(nav, feed.jobs, app, saved, header)
+                else -> MyJobsTab(nav, app, saved, initialTab == "new", header)
+            }
+        }
+    }
+}
+
+/** Big photo header with the app name, like Current Pulse: photo + teal wash + radar motif. */
+@Composable
+private fun AppHeader(app: GovJobApp, generatedAt: String, jobs: List<Job>, refreshing: Boolean, isAdmin: Boolean,
+                      onRefresh: () -> Unit, onSearch: () -> Unit, onAdmin: () -> Unit, onSettings: () -> Unit) {
+    val hour = java.time.LocalTime.now().hour
+    val hello = when (hour) { in 4..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
+    val newCount = jobs.count { it.isNew() }
+    val closing = jobs.count { (it.daysLeft() ?: 99) in 0..7 && !it.awaitingExtension }
+    Box(Modifier.fillMaxWidth()) {
+        com.dhruvaxtechnologies.govjobradar.ui.HeaderPhoto(app, Modifier.matchParentSize())
+        Column(Modifier.statusBarsPadding().padding(start = 20.dp, end = 4.dp, top = 0.dp, bottom = 18.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 0.dp), horizontalArrangement = Arrangement.End) {
+                if (refreshing) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                } else IconButton(onClick = onRefresh) { Icon(Icons.Outlined.Refresh, "Update now", tint = Color.White) }
+                IconButton(onClick = onSearch) { Icon(Icons.Outlined.Search, "Search", tint = Color.White) }
+                if (isAdmin) IconButton(onClick = onAdmin) { Icon(Icons.Filled.AdminPanelSettings, "Admin", tint = Color.White) }
+                IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings", tint = Color.White) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(buildAnnotatedString {
+                        withStyle(SpanStyle(color = Color.White)) { append("GovJob ") }
+                        withStyle(SpanStyle(color = com.dhruvaxtechnologies.govjobradar.ui.theme.Amber)) { append("Radar") }
+                    }, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold)
+                    Text("$hello! Government vacancies, checked every night", style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.88f))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HeaderChip(updatedLabel(generatedAt))
+                    if (newCount > 0) HeaderChip("$newCount new", com.dhruvaxtechnologies.govjobradar.ui.theme.Amber)
+                    if (closing > 0) HeaderChip("$closing closing soon", Color(0xFFFFB4A8))
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HeaderChip(text: String, dot: Color = Color.White.copy(alpha = 0.8f)) {
+    Row(Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
+        Spacer(Modifier.size(6.dp))
+        Text(text, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
     }
 }
 
@@ -204,32 +248,47 @@ private fun StatCard(label: String, value: Int, modifier: Modifier, onClick: () 
 
 @Composable
 private fun SectorGrid(sectors: List<Pair<Sector, Int>>, onClick: (Sector) -> Unit) {
+    val app = LocalContext.current.applicationContext as GovJobApp
     Column(Modifier.padding(horizontal = 10.dp)) {
         sectors.chunked(2).forEach { row ->
             Row {
                 row.forEach { (s, n) ->
-                    Card(onClick = { onClick(s) }, modifier = Modifier.weight(1f).padding(5.dp).alpha(if (n == 0) 0.5f else 1f),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(2.dp)) {
-                        Column(Modifier.padding(14.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(40.dp).clip(CircleShape).background(s.tint.copy(alpha = 0.14f)),
-                                    contentAlignment = Alignment.Center) {
-                                    Icon(s.icon, null, tint = s.tint, modifier = Modifier.size(22.dp))
-                                }
-                                Spacer(Modifier.weight(1f))
-                                Text("$n", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
-                                    color = if (n > 0) s.tint else MaterialTheme.colorScheme.outline)
+                    Card(onClick = { onClick(s) }, modifier = Modifier.weight(1f).padding(5.dp).height(104.dp).alpha(if (n == 0) 0.55f else 1f),
+                        shape = RoundedCornerShape(18.dp), elevation = CardDefaults.cardElevation(2.dp)) {
+                        Box(Modifier.fillMaxSize()) {
+                            com.dhruvaxtechnologies.govjobradar.ui.SectorPhoto(app, s.id, Modifier.fillMaxSize())
+                            Box(Modifier.align(Alignment.TopStart).padding(10.dp).size(34.dp).clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+                                Icon(s.icon, null, tint = Color.White, modifier = Modifier.size(19.dp))
                             }
-                            Spacer(Modifier.height(10.dp))
-                            Text(s.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                                maxLines = 2, minLines = 2)
+                            Text("$n", Modifier.align(Alignment.TopEnd).padding(10.dp), style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold, color = Color.White)
+                            Text(s.label, Modifier.align(Alignment.BottomStart).padding(10.dp), style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 2)
                         }
                     }
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
+        }
+    }
+}
+
+/** A few job cards with a "See all" link, shown directly on a tab. */
+private fun androidx.compose.foundation.lazy.LazyListScope.jobPreview(
+    title: String, jobs: List<Job>, nav: NavHostController, app: GovJobApp, profile: com.dhruvaxtechnologies.govjobradar.data.Profile,
+    saved: Set<String>, max: Int, seeAll: String,
+) {
+    if (jobs.isEmpty()) return
+    item(key = "h-$title") {
+        Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SectionTitle(title, Modifier.weight(1f))
+            if (jobs.size > max) androidx.compose.material3.TextButton(onClick = { nav.navigate(seeAll) }) { Text("See all ${jobs.size}") }
+        }
+    }
+    items(jobs.take(max), key = { "$title-${it.id}" }) { j ->
+        JobCard(j, profile, j.id in saved, { com.dhruvaxtechnologies.govjobradar.ui.toggleSaveGuarded(app, nav, j.id) }) {
+            nav.navigate("job/${j.id}")
         }
     }
 }
@@ -258,9 +317,12 @@ private fun Hero(title: String, subtitle: String, stats: List<Triple<String, Int
 }
 
 @Composable
-private fun CentralTab(nav: NavHostController, all: List<Job>, profile: com.dhruvaxtechnologies.govjobradar.data.Profile) {
+private fun CentralTab(nav: NavHostController, all: List<Job>, profile: com.dhruvaxtechnologies.govjobradar.data.Profile, header: @Composable () -> Unit) {
+    val app = LocalContext.current.applicationContext as GovJobApp
+    val saved by app.prefs.saved.collectAsState()
     val jobs = Filters.select(all, "central", null, null, null)
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+        item(key = "header") { header() }
         item {
             Hero("Central Government", "Ministries, defence, railways, research, banks and PSUs", listOf(
                 Triple("Open now", jobs.count { !it.awaitingExtension }) { nav.navigate(listRoute("Central government jobs", level = "central")) },
@@ -281,6 +343,10 @@ private fun CentralTab(nav: NavHostController, all: List<Job>, profile: com.dhru
                 .sortedByDescending { it.second }
             SectorGrid(counts) { s -> nav.navigate(listRoute(s.label, level = "central", sector = s.id)) }
         }
+        jobPreview("Closing soon", Filters.sortByDeadline(Filters.apply(jobs, "closing", profile)), nav, app, profile, saved, 3,
+            listRoute("Closing soon", level = "central", filter = "closing"))
+        jobPreview("Just added", jobs.filter { it.isNew() }.sortedByDescending { it.firstSeen ?: "" }, nav, app, profile, saved, 5,
+            listRoute("New this week", level = "central", filter = "new"))
         item {
             InfoBanner(com.dhruvaxtechnologies.govjobradar.ui.Disclaimer.SHORT,
                 MaterialTheme.colorScheme.secondary)
@@ -289,13 +355,17 @@ private fun CentralTab(nav: NavHostController, all: List<Job>, profile: com.dhru
 }
 
 @Composable
-private fun StateTab(nav: NavHostController, all: List<Job>, homeState: String?) {
+private fun StateTab(nav: NavHostController, all: List<Job>, homeState: String?, header: @Composable () -> Unit) {
+    val app = LocalContext.current.applicationContext as GovJobApp
+    val saved by app.prefs.saved.collectAsState()
+    val profile by app.prefs.profile.collectAsState()
     val stateJobs = Filters.select(all, "state", null, null, null)
     val counts = stateJobs.groupingBy { it.state ?: "" }.eachCount()
     var state by rememberSaveable { mutableStateOf(homeState ?: counts.maxByOrNull { it.value }?.key ?: Catalog.states.first()) }
     var menuOpen by remember { mutableStateOf(false) }
     val mine = stateJobs.filter { it.state == state }
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+        item(key = "header") { header() }
         item {
             Hero(state, "State government vacancies", listOf(
                 Triple("Open now", mine.count { !it.awaitingExtension }) { nav.navigate(listRoute("$state – all jobs", level = "state", state = state)) },
@@ -324,6 +394,8 @@ private fun StateTab(nav: NavHostController, all: List<Job>, homeState: String?)
             val sc = Catalog.sectors.map { it to mine.count { j -> j.sector == it.id } }.sortedByDescending { it.second }
             SectorGrid(sc) { s -> nav.navigate(listRoute("${s.label} · $state", level = "state", sector = s.id, state = state)) }
         }
+        jobPreview("Latest in $state", mine.filter { !it.awaitingExtension }.sortedByDescending { it.firstSeen ?: "" }, nav, app,
+            profile, saved, 4, listRoute("$state – all jobs", level = "state", state = state))
         item { SectionTitle("Other states") }
         items(counts.entries.filter { it.key != state && it.key.isNotEmpty() }.sortedByDescending { it.value }) { (s, n) ->
             val rowMod = Modifier.fillMaxWidth().clickable { state = s }.padding(horizontal = 16.dp, vertical = 10.dp)
@@ -335,7 +407,7 @@ private fun StateTab(nav: NavHostController, all: List<Job>, homeState: String?)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DeputationTab(nav: NavHostController, all: List<Job>, app: GovJobApp, saved: Set<String>) {
+private fun DeputationTab(nav: NavHostController, all: List<Job>, app: GovJobApp, saved: Set<String>, header: @Composable () -> Unit) {
     val profile by app.prefs.profile.collectAsState()
     var level by rememberSaveable { mutableStateOf("central") }
     var band by rememberSaveable { mutableStateOf("all") }
@@ -354,6 +426,7 @@ private fun DeputationTab(nav: NavHostController, all: List<Job>, app: GovJobApp
         }
     })
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+        item(key = "header") { header() }
         item {
             Hero("Deputation", "For serving government employees — apply through proper channel", listOf(
                 Triple("Central", Filters.select(all, "central", null, null, "deputation").size) { level = "central" },
@@ -393,7 +466,7 @@ private fun DeputationTab(nav: NavHostController, all: List<Job>, app: GovJobApp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MyJobsTab(nav: NavHostController, app: GovJobApp, saved: Set<String>, startOnNew: Boolean) {
+private fun MyJobsTab(nav: NavHostController, app: GovJobApp, saved: Set<String>, startOnNew: Boolean, header: @Composable () -> Unit) {
     val feed by app.repo.feed.collectAsState()
     val profile by app.prefs.profile.collectAsState()
     var seg by rememberSaveable { mutableStateOf(if (startOnNew) "new" else "saved") }
@@ -405,6 +478,7 @@ private fun MyJobsTab(nav: NavHostController, app: GovJobApp, saved: Set<String>
         else -> feed.archive.filter { it.id in saved } + feed.archive.filter { it.id !in saved }
     }.let { if (seg == "closed") it else Filters.sortByDeadline(it) }
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+        item(key = "header") { header() }
         item {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(12.dp)) {
                 segs.forEachIndexed { i, (id, label) ->

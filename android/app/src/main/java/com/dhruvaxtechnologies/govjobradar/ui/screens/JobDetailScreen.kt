@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Share
@@ -175,6 +176,11 @@ fun JobDetailScreen(nav: NavHostController, id: String) {
                         Icon(Icons.AutoMirrored.Outlined.OpenInNew, null); Spacer(Modifier.width(8.dp)); Text("Official notice page (all documents)")
                     }
                 }
+                if (job.lastDate != null && (job.daysLeft() ?: -1) >= 0) {
+                    OutlinedButton(onClick = { addToCalendar(ctx, job) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Outlined.Event, null); Spacer(Modifier.width(8.dp)); Text("Add last date to my calendar")
+                    }
+                }
                 job.applyUrl?.let { url ->
                     OutlinedButton(onClick = { openUrl(ctx, url) }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.AutoMirrored.Outlined.OpenInNew, null); Spacer(Modifier.width(8.dp)); Text("Open official apply page")
@@ -271,8 +277,26 @@ private fun Fact(label: String, value: String) {
     }
 }
 
+/** Opens the phone's calendar with an all-day reminder on the last date (no calendar permission needed). */
+private fun addToCalendar(ctx: android.content.Context, job: Job) {
+    val day = job.last ?: return
+    val start = day.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+    val i = Intent(Intent.ACTION_INSERT).setData(android.provider.CalendarContract.Events.CONTENT_URI)
+        .putExtra(android.provider.CalendarContract.Events.TITLE, "Last date: ${job.title}".take(120))
+        .putExtra(android.provider.CalendarContract.Events.DESCRIPTION,
+            "${job.organisation}\nOfficial notice: ${job.noticeUrl}\nCheck the official notification before applying.")
+        .putExtra(android.provider.CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+        .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+        .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, start + 86_400_000L)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { ctx.startActivity(i) }.onFailure {
+        android.widget.Toast.makeText(ctx, "No calendar app found on this phone", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
 private fun share(ctx: android.content.Context, job: Job) {
-    val text = "${job.title} — ${job.organisation}\nLast date: ${fmtDate(job.lastDate)}\nOfficial notice: ${job.noticeUrl}\n\nvia GovJob Radar"
+    val text = "${job.title} — ${job.organisation}\nLast date: ${fmtDate(job.lastDate)}\nOfficial notice: ${job.noticeUrl}\n\n" +
+        "Get alerts for Central, State & Deputation vacancies: https://play.google.com/store/apps/details?id=${ctx.packageName}"
     ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share job")
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }

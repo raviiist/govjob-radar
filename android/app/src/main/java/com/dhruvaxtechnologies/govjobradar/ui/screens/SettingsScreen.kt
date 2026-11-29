@@ -4,6 +4,10 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -50,6 +54,21 @@ fun SettingsScreen(nav: NavHostController) {
     var adminMsg by remember { mutableStateOf<String?>(null) }
     var adminEmail by remember { mutableStateOf(app.admin.signedInEmail()) }
     val site = BuildConfig.FEED_BASE_URL.trimEnd('/')
+    var showSignature by remember { mutableStateOf(false) }
+    var showCredits by remember { mutableStateOf(false) }
+    if (showSignature) com.dhruvaxtechnologies.govjobradar.ui.SignatureDialog { showSignature = false }
+    if (showCredits) androidx.compose.material3.AlertDialog(onDismissRequest = { showCredits = false },
+        confirmButton = { androidx.compose.material3.TextButton({ showCredits = false }) { Text("Close") } },
+        title = { Text("Photo credits") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Tap a photo to see it and its licence on Wikimedia Commons.", style = MaterialTheme.typography.labelSmall)
+                feed.photos.values.flatten().distinctBy { it.url }.forEach { p ->
+                    Text("• ${p.credit}", Modifier.fillMaxWidth().clickable { openUrl(ctx, p.page) }.padding(vertical = 4.dp),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        })
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("Settings") },
@@ -98,6 +117,7 @@ fun SettingsScreen(nav: NavHostController) {
             HorizontalDivider()
 
             SectionTitle("About & disclaimer")
+            AboutCard(onSignature = { showSignature = true })
             com.dhruvaxtechnologies.govjobradar.ui.DisclaimerContent(Modifier.padding(horizontal = 16.dp))
             Row("Privacy policy", "$site/privacy.html") { openUrl(ctx, "$site/privacy.html") }
             Row("Share GovJob Radar", "Tell friends and colleagues") {
@@ -116,6 +136,7 @@ fun SettingsScreen(nav: NavHostController) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (canOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
             }
+            if (feed.photos.isNotEmpty()) Row("Photo credits", "Free-licence photos from Wikimedia Commons used in the app") { showCredits = true }
             var taps by remember { mutableStateOf(0) }
             Text("Version ${BuildConfig.VERSION_NAME}", Modifier.fillMaxWidth().clickable { taps++ }.padding(16.dp),
                 style = MaterialTheme.typography.labelSmall)
@@ -145,5 +166,29 @@ private fun Row(title: String, sub: String, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(title, fontWeight = FontWeight.SemiBold)
         if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** App name card. Tapping the radar logo 8 times shows the developer's signature (a hidden easter egg). */
+@Composable
+private fun AboutCard(onSignature: () -> Unit) {
+    var taps by remember { mutableStateOf(0) }
+    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        androidx.compose.foundation.layout.Box(Modifier.size(52.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFF0B5563),
+                androidx.compose.ui.graphics.Color(0xFF13808F))))
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
+                taps++
+                if (taps >= 8) { taps = 0; onSignature() }
+            }) {
+            com.dhruvaxtechnologies.govjobradar.ui.RadarMotif(Modifier.fillMaxSize())
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
+        Column {
+            Text("GovJob Radar", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Central, State & Deputation vacancies", style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

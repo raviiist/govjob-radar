@@ -50,7 +50,7 @@ def build(jobs: dict[str, dict], sources_cfg: dict, photos: dict | None = None) 
                        for k, v in (photos or {}).items()}}
     body = json.dumps(feed, ensure_ascii=False, separators=(",", ":"))
     meta = {"schema": FEED_SCHEMA_VERSION, "generated_at": feed["generated_at"], "count": len(live),
-            "archive_count": len(archive), "hash": sha(json.dumps(live, sort_keys=True), 20),
+            "archive_count": len(archive), "hash": sha(json.dumps([live, archive, sources, feed["photos"]], sort_keys=True), 20),
             "bytes": len(body.encode())}
     return feed, meta
 

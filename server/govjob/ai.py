@@ -238,7 +238,11 @@ class Gemini:
         parts = [{"text": prompt}]
         if isinstance(pdf_bytes, (bytes, bytearray)):
             pdf_bytes = [pdf_bytes]
-        for pdf in (pdf_bytes or [])[:2]:
+        # Only real PDFs: an empty or HTML "PDF" makes Gemini refuse the whole request (HTTP 400).
+        good = [p for p in (pdf_bytes or []) if p and b"%PDF-" in p[:1024]]
+        if not good and not (text or "").strip():
+            return {"doc_type": "other", "error": "no readable text or PDF"}
+        for pdf in good[:2]:
             parts.append({"inline_data": {"mime_type": "application/pdf", "data": base64.b64encode(pdf).decode()}})
         return self._call(parts)
 

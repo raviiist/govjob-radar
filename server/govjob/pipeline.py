@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta
 from . import ai as ai_mod
 from .extract import (CORRIGENDUM_WORDS, Link, candidate_notices, html_to_text, is_pdf_url,
                       links_of, listing_link_candidates, pdf_to_text, JOB_WORDS)
-from .http import Fetched, Fetcher
+from .http import Fetched, Fetcher, looks_like_pdf
 from .util import IST, date_mentioned, dates_in, domain_allowed, iso, now_utc, parse_date
 from .verify import build_job, check, match_corrigendum, reasons_block_extension
 
@@ -400,7 +400,7 @@ class Nightly:
         text = pdf_to_text(content)
         if len(text) >= 200:
             b.parts.append(f"=== {label[:80]} ({url}) ===\n{text[:14000]}")
-        elif len(content) < 8_000_000 and len(b.scanned) < 2:
+        elif looks_like_pdf(content) and len(content) < 8_000_000 and len(b.scanned) < 2:
             b.scanned.append(content)
             b.parts.append(f"=== {label[:80]} ({url}) === (scanned PDF attached)")
 
