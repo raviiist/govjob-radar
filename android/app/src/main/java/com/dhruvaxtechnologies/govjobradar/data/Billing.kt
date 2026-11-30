@@ -17,6 +17,7 @@ import com.android.billingclient.api.acknowledgePurchase
 import com.android.billingclient.api.queryProductDetails
 import com.android.billingclient.api.queryPurchasesAsync
 import kotlinx.coroutines.CoroutineScope
+import com.dhruvaxtechnologies.govjobradar.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -33,7 +34,7 @@ class Billing(private val context: Context, private val scope: CoroutineScope) :
     }
 
     private val sp = context.getSharedPreferences("gjr_billing", Context.MODE_PRIVATE)
-    private val _unlocked = MutableStateFlow(sp.getBoolean("unlocked", false))
+    private val _unlocked = MutableStateFlow(BuildConfig.OWNER_BUILD || sp.getBoolean("unlocked", false))
     val unlocked: StateFlow<Boolean> = _unlocked
     private val _price = MutableStateFlow<String?>(null)
     val price: StateFlow<String?> = _price
@@ -134,6 +135,7 @@ class Billing(private val context: Context, private val scope: CoroutineScope) :
     }
 
     private fun setUnlocked(v: Boolean) {
+        if (BuildConfig.OWNER_BUILD) { _unlocked.value = true; return }
         _unlocked.value = v
         sp.edit().putBoolean("unlocked", v).apply()
     }

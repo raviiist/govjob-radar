@@ -25,6 +25,8 @@ android {
         versionName = "1.9"
 
         buildConfigField("String", "FEED_BASE_URL", cfgStr("FEED_BASE_URL"))
+        // Owner copy for Ravi only: always unlocked, no trial. Never upload this one to Play.
+        buildConfigField("boolean", "OWNER_BUILD", (project.findProperty("gjr.owner") == "true").toString())
         buildConfigField("String", "ADMIN_EMAIL", cfgStr("ADMIN_EMAIL"))
         buildConfigField("String", "FIREBASE_PROJECT_ID", cfgStr("FIREBASE_PROJECT_ID"))
         buildConfigField("String", "FIREBASE_APP_ID", cfgStr("FIREBASE_APP_ID"))
