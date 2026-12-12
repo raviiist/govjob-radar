@@ -46,7 +46,7 @@ Setup → **License testing** → add your Gmail to test the purchase without be
 |---|---|
 | **Privacy policy** | https://raviiist.github.io/govjob-radar/privacy.html |
 | **Ads** | No, my app does not contain ads |
-| **App access** | All functionality is available without special access (the developer sign-in is hidden and not part of the user app) |
+| **App access** | **Yes – some parts are restricted** (paid unlock after the 10-day trial). Add instructions: *No login needed. Install and open the app; everything is available free for 10 days from first install. After the trial, full job details, eligibility check, saving/reminders, morning alerts and search need a one-time in-app purchase (`govjobradar_full_unlock`), which can be tested with licence testers. The hidden developer sign-in is only for the owner's admin tools and is not part of the user experience.* |
 | **Content rating** | Category: *All other app types*. Answer **No** to violence, sexuality, language, drugs, gambling, user-to-user communication, sharing location. Digital purchases: **Yes**. Expected: Everyone / IARC 3+ |
 | **Target audience** | **18 and over** only (job seekers). Not designed for children. |
 | **News app** | No |
