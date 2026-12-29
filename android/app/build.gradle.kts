@@ -21,8 +21,8 @@ android {
         applicationId = "com.dhruvaxtechnologies.govjobradar"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "1.9"
+        versionCode = 11
+        versionName = "1.9.1"
 
         buildConfigField("String", "FEED_BASE_URL", cfgStr("FEED_BASE_URL"))
         // Owner copy for Ravi only: always unlocked, no trial. Never upload this one to Play.

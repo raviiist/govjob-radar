@@ -120,6 +120,10 @@ fun SettingsScreen(nav: NavHostController) {
             AboutCard(onSignature = { showSignature = true })
             com.dhruvaxtechnologies.govjobradar.ui.DisclaimerContent(Modifier.padding(horizontal = 16.dp))
             Row("Privacy policy", "$site/privacy.html") { openUrl(ctx, "$site/privacy.html") }
+            Row("Contact the developer", com.dhruvaxtechnologies.govjobradar.ui.SUPPORT_EMAIL) {
+                com.dhruvaxtechnologies.govjobradar.ui.contactDeveloper(ctx, com.dhruvaxtechnologies.govjobradar.ui.SUPPORT_EMAIL,
+                    "GovJob Radar ${BuildConfig.VERSION_NAME} feedback")
+            }
             Row("Share GovJob Radar", "Tell friends and colleagues") {
                 val link = "https://play.google.com/store/apps/details?id=${ctx.packageName}"
                 ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
