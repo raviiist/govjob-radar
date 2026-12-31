@@ -608,6 +608,7 @@ class Nightly:
 
     # ------------------------------------------------------------------ extensions
     def _extend(self, job: dict, new_date: str, notice_url: str, why: str):
+        print(f"  EXTENDED: {job.get('title', '')[:80]} | {job.get('last_date')} -> {new_date} ({why})", flush=True)
         hist = list(job.get("extension_history") or [])
         hist.append({"from": job.get("last_date"), "to": new_date, "notice_url": notice_url,
                      "found_at": iso(now_utc()), "why": why})
@@ -634,6 +635,8 @@ class Nightly:
 
     def _pending_extension(self, target: dict, new_date: str, notice_url: str, score: float, verified: bool,
                            why: str):
+        print(f"  POSSIBLE EXTENSION (review): {target.get('title', '')[:80]} | {target.get('last_date')} -> {new_date} "
+              f"({why})", flush=True)
         target["pending_extension"] = {"to": new_date, "notice_url": notice_url,
                                        "match_score": round(score, 2), "verified": verified}
         rs = [r for r in (target.get("review_reasons") or []) if not r.startswith("Possible date extension")]
