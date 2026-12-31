@@ -12,7 +12,16 @@ from .extract import (CORRIGENDUM_WORDS, Link, candidate_notices, html_to_text, 
                       links_of, listing_link_candidates, pdf_to_text, JOB_WORDS)
 from .http import Fetched, Fetcher, looks_like_pdf
 from .util import IST, date_mentioned, dates_in, domain_allowed, iso, now_utc, parse_date
-from .verify import build_job, check, match_corrigendum, reasons_block_extension
+from .util import sha
+from .verify import (build_job, check, legacy_job_id, match_corrigendum, reasons_block_extension,
+                     same_advertisement, verify_pay_levels)
+
+# Wording that really announces a new last date (not just any document with a later date in it).
+EXTENSION_TEXT = re.compile(
+    r"(last|closing|due)\s+date.{0,120}(extended|extension|revised|re-?scheduled)|"
+    r"(extended|extension)\s.{0,40}(up\s*to|upto|till|until)|extension of (the )?(last|closing|due) date|"
+    r"date .{0,40}(has been|is hereby|stands) extended|अंतिम तिथि.{0,60}(बढ़ा|विस्तार)", re.I | re.S)
+REOPEN_DAYS = 75          # a closed job is still watched this long for a late extension
 
 RELATIVE_DEADLINE = re.compile(r"within\s+(\d+|thirty|forty[- ]five|sixty|fifteen|twenty[- ]one)\s+days|"
                                r"(\d+|thirty|sixty)\s+days\s+(from|of|after)\s+the\s+date", re.I)
@@ -74,6 +83,8 @@ class Nightly:
         self.ai_stopped_reason: str | None = None
         self.renderer = renderer          # headless browser for JavaScript sites (optional)
         self.photos = photos              # refresh sector photos from Wikimedia (weekly)
+        self._watched: set[str] = set()   # jobs whose page was already checked for an extension tonight
+        self._reread: set[str] = set()    # notice links to read again (after a repair)
 
     # ------------------------------------------------------------------ helpers
     def flag(self, code, msg, **kw):
@@ -118,6 +129,15 @@ class Nightly:
         else:
             self.store.resolve("AI_KEY_MISSING")
 
+        try:
+            self.repair_false_extensions()
+        except Exception as e:
+            self.flag("REPAIR_FAILED", f"Could not run the extension repair: {e}", severity="info")
+        if not only:
+            # Extensions of jobs we already have come FIRST: the free AI allowance often runs out mid-crawl.
+            self.watch_open_jobs()
+            self.store.flush()
+
         for src in sources:
             try:
                 self.crawl_source(src)
@@ -128,6 +148,7 @@ class Nightly:
             self.store.flush()
 
         self.lifecycle()
+        self.store.set_status("repairs", {"reread": sorted(u for u in self._reread if u)[-200:]})
         self.store.flush()
         try:
             self.store.cleanup(90)
@@ -325,7 +346,7 @@ class Nightly:
                       f"Picked up automatically — no action needed.", source_id=sid, severity="info")
 
         seen = self.store.get_seen(sid)
-        new = [c for c in cands if c.key not in seen]
+        new = [c for c in cands if c.key not in seen or c.url in self._reread]
         # Read the most important first when the free AI allowance is tight: deputation, extensions, newest.
         new.sort(key=lambda l: (-bool(re.search(r"deputation|प्रतिनियुक्ति", f"{l.text} {l.context}", re.I))
                                 - bool(CORRIGENDUM_WORDS.search(l.text)),
@@ -340,6 +361,7 @@ class Nightly:
             done = self.process_notice(src, link, page_of.get(link.key, used_url), source_is_new)
             if done:
                 seen.add(link.key)
+                self._reread.discard(link.url)
         self.store.set_seen(sid, seen)
 
     def _source_is_new(self, st: dict) -> bool:
@@ -350,7 +372,7 @@ class Nightly:
         return (now_utc() - added).days < int(self.settings.get("new_source_days", 7))
 
     # ------------------------------------------------------------------ one notice
-    def _read_document(self, url: str, src: dict) -> Bundle:
+    def _read_document(self, url: str, src: dict, prefer_new: set | None = None) -> Bundle:
         """Read a notice. If it is an HTML page, also read the PDFs on it (advertisement, extension,
         corrigendum ...) so the AI sees the whole story, e.g. a later extension circular."""
         b = Bundle(notice_url=url)
@@ -381,6 +403,10 @@ class Nightly:
         # A detail page has few PDFs - read them all; on a busy page keep only vacancy-related ones.
         if len(pdfs) > 4:
             pdfs = [l for l in pdfs if JOB_WORDS.search(f"{l.text} {l.context} {l.url}")]
+        # Newest documents (not read before) and extension circulars first, then the original advertisement.
+        if prefer_new is not None:
+            pdfs.sort(key=lambda l: (l.url in prefer_new, not CORRIGENDUM_WORDS.search(f"{l.text} {l.url}")))
+            pdfs = pdfs[:3] + [l for l in pdfs[3:] if l.url in prefer_new][:1] if len(pdfs) > 4 else pdfs
         pdfs = pdfs[:4]
         b.parts.append(f"=== Notice page: {page_url} ===\n{page_text[:4000]}")
         b.detail_url = page_url if pdfs else None
@@ -446,16 +472,21 @@ class Nightly:
             print(f"  skipped: {job['title'][:90]} | {'; '.join(reasons)}", flush=True)
             self._maybe_listing_page(src, b, link)
             return True
-        existing = self.store.jobs.get(job["id"])
+        existing = self._find_existing(job)
         if existing:
-            # Same advertisement listed again (e.g. "extension" entry linking to the same page).
+            # Same advertisement met again. A later date counts as an extension only when a document says so.
             if job["last_date"] and (not existing.get("last_date") or job["last_date"] > existing["last_date"]):
-                if decision == "publish" or (existing.get("last_date") and not reasons_block_extension(reasons)):
-                    self._extend(existing, job["last_date"], job.get("extension_doc") or notice_url,
-                                 "extension found on the notice page")
+                ext_doc = job.get("extension_doc") or notice_url
+                said = bool(job.get("extended") or EXTENSION_TEXT.search(text) or CORRIGENDUM_WORDS.search(link.text))
+                if not said:
+                    self._pending_extension(existing, job["last_date"], ext_doc, 0.5, False,
+                                            "same advertisement shows a later date but no extension wording was "
+                                            "found — check whether it is a new advertisement")
+                elif decision == "publish" or (existing.get("last_date") and not reasons_block_extension(reasons)):
+                    self._extend(existing, job["last_date"], ext_doc, "extension found on the notice page")
                 else:
-                    self._pending_extension(existing, job["last_date"], job.get("extension_doc") or notice_url,
-                                            1.0, False, "listed again with a later last date")
+                    self._pending_extension(existing, job["last_date"], ext_doc, 1.0, False,
+                                            "extension notice found")
             if b.detail_url and not existing.get("detail_url"):
                 existing.update({"detail_url": b.detail_url, "docs": b.docs})
                 self.store.put_job(existing)
@@ -471,6 +502,109 @@ class Nightly:
         else:
             self.stats.sent_to_review += 1
         return True
+
+    def _find_existing(self, job: dict) -> dict | None:
+        """The job already saved for this advertisement, if any. An id clash with a DIFFERENT advertisement
+        (e.g. two ESIC hospitals both using "Advt 03/2026") gets a new id, so both are kept."""
+        ids = [job["id"], legacy_job_id(job["source_id"], job.get("advt_no"), job["notice_url"], job["title"])]
+        for jid in dict.fromkeys(ids):
+            ex = self.store.jobs.get(jid)
+            if ex and same_advertisement(ex, job):
+                return ex
+        while job["id"] in self.store.jobs:
+            job["id"] = sha(job["id"] + "|" + job["notice_url"], 16)
+        return None
+
+    def repair_false_extensions(self):
+        """One-time (Dec 2026): undo 'extensions' that were really a different advertisement with the same
+        number, and read those notices again as separate jobs."""
+        st = self.store.get_status("repairs")
+        self._reread = set(st.get("reread") or [])
+        if st.get("ext_dec2026"):
+            return
+        cleared = undone = 0
+        for j in list(self.store.jobs.values()):
+            own = {j.get("notice_url"), j.get("detail_url"), j.get("apply_url"), *(j.get("docs") or [])} - {None, ""}
+            rs = j.get("review_reasons") or []
+            pe = j.get("pending_extension") or {}
+            if pe and any("listed again with a later last date" in r for r in rs):
+                self._reread.add(pe.get("notice_url"))
+                j["pending_extension"] = None
+                j["review_reasons"] = [r for r in rs if not r.startswith("Possible date extension")]
+                self.store.put_job(j)
+                cleared += 1
+            hist = list(j.get("extension_history") or [])
+            if hist and hist[-1].get("why") == "extension found on the notice page" \
+                    and hist[-1].get("notice_url") not in own:
+                last = hist.pop()
+                self._reread.add(last.get("notice_url"))
+                j.update({"last_date": last.get("from"), "extension_history": hist, "extended": bool(hist),
+                          "extension_doc": hist[-1].get("notice_url") if hist else None, "extension_checks": 0})
+                ld = parse_date(j.get("last_date"))
+                if j.get("status") == "live" and ld and ld < self.today:
+                    j["status"] = "awaiting_extension_check"
+                self.store.put_job(j)
+                undone += 1
+        fixed_levels = 0
+        for j in list(self.store.jobs.values()):
+            if j.get("status") not in ("live", "pending_review", "awaiting_extension_check") \
+                    or not any(p.get("pay_level") for p in j.get("posts") or []):
+                continue
+            src = next((x for x in self.cfg["sources"] if x["id"] == j.get("source_id")), None)
+            if not src:
+                continue
+            try:
+                b = self._read_document(j.get("detail_url") or j["notice_url"], src)
+            except Exception:
+                continue
+            if b.error or b.scanned or len(b.text) < 300:
+                continue
+            before = [p.get("pay_level") for p in j["posts"]]
+            if verify_pay_levels(j, b.text, False) or before != [p.get("pay_level") for p in j["posts"]]:
+                self.store.put_job(j)
+                fixed_levels += 1
+        if fixed_levels:
+            self.flag("PAY_LEVELS_CORRECTED", f"Corrected pay levels on {fixed_levels} job(s) where the level "
+                      f"shown was not written in the notice for that post.", severity="info", hint="Nothing to do.")
+        self.store.set_status("repairs", {"ext_dec2026": iso(now_utc()), "reread": sorted(u for u in self._reread if u)})
+        if cleared or undone:
+            self.flag("EXTENSIONS_REPAIRED", f"Removed {cleared} wrong 'possible extension' item(s) from Review and "
+                      f"undid {undone} wrong extension(s): they were different advertisements with the same number "
+                      f"(e.g. two ESIC hospitals using 'Advt 03/2026'). Those notices are read again as separate jobs.",
+                      severity="info", hint="Nothing to do.")
+
+    def _watchable(self, job: dict) -> bool:
+        if not job.get("detail_url"):
+            return False
+        if job.get("status") in ("live", "awaiting_extension_check", "pending_review"):
+            return True
+        if job.get("status") == "closed" and job.get("closed_at") and job.get("last_date"):
+            try:
+                return (now_utc() - datetime.fromisoformat(job["closed_at"])).days <= REOPEN_DAYS
+            except ValueError:
+                return False
+        return False
+
+    def watch_open_jobs(self):
+        """Before reading new notices: check every open (and recently closed) job's own page for an
+        extension. Expired and closing-soon jobs first. Uses at most `watch_ai_budget` AI reads."""
+        budget = int(self.defaults.get("watch_ai_budget", 20))
+        jobs = [j for j in self.store.jobs.values() if self._watchable(j)]
+        jobs.sort(key=lambda j: (j.get("status") not in ("awaiting_extension_check", "closed"),
+                                 j.get("kind") != "deputation", j.get("last_date") or "9999"))
+        used = 0
+        for j in jobs:
+            if used >= budget or not self._ai_ok():
+                break
+            self._watched.add(j["id"])
+            try:
+                if self._watch_detail_page(j):
+                    used += 1
+            except Exception as e:
+                self.flag("WATCH_FAILED", f"{j.get('title')}: {e}", job_id=j["id"],
+                          source_id=j.get("source_id"), severity="info")
+        if jobs:
+            print(f"extension watch: {len(jobs)} job page(s) checked, {used} re-read", flush=True)
 
     # ------------------------------------------------------------------ extensions
     def _extend(self, job: dict, new_date: str, notice_url: str, why: str):
@@ -533,37 +667,67 @@ class Nightly:
                 self.store.put_job(job)
                 self.stats.sent_to_review += 1
 
-    def _watch_detail_page(self, job: dict):
-        """Re-open a job's own notice page; if a new PDF (extension / corrigendum) appeared, read it."""
+    @staticmethod
+    def _page_signature(html: str, base: str) -> str:
+        """What matters on a notice page: its document links (address + text) and any date/extension wording.
+        Visitor counters and 'last updated' lines are ignored."""
+        docs = sorted(f"{l.url}|{l.text.strip().lower()}" for l in links_of(html, base) if is_pdf_url(l.url)
+                      or re.search(r"extension|corrigend|addendum|revised|extended", l.text, re.I))
+        lines = [ln.strip().lower() for ln in html_to_text(html).splitlines()
+                 if re.search(r"extend|extension|corrigend|addendum|last date|closing date|revised", ln, re.I)]
+        return sha("\n".join(docs + lines), 16)
+
+    def _watch_detail_page(self, job: dict) -> bool:
+        """Re-open a job's own notice page; if a new document or new extension wording appeared, read it.
+        Returns True when an AI read was used."""
         url = job.get("detail_url")
         if not url or not self._ai_ok():
-            return
+            return False
         src = next((s for s in self.cfg["sources"] if s["id"] == job.get("source_id")), None)
         if not src:
-            return
+            return False
         f = self.fetch.get(url)
         if not f.ok or f.is_pdf:
-            return
-        pdfs = [l.url for l in links_of(f.text(), f.final_url or url) if is_pdf_url(l.url)
+            return False
+        html = f.text()
+        base = f.final_url or url
+        pdfs = [l.url for l in links_of(html, base) if is_pdf_url(l.url)
                 and domain_allowed(l.url, src["home"], src.get("domains", []), self.suffixes)]
         known = set(job.get("docs") or [])
-        if not [u for u in pdfs if u not in known]:
-            return
-        b = self._read_document(url, src)
+        sig = self._page_signature(html, base)
+        old_sig = job.get("detail_sig")
+        changed = bool([u for u in pdfs if u not in known]) or (old_sig is not None and sig != old_sig) \
+            or (old_sig is None and job.get("status") in ("awaiting_extension_check", "closed"))
+        if job.get("detail_sig") != sig:
+            job["detail_sig"] = sig
+            self.store.put_job(job)
+        if not changed:
+            return False
+        b = self._read_document(url, src, prefer_new=known)
         if b.error:
-            return
+            return False
         self.stats.notices_read += 1
         data = self._ai_call(self.ai.extract_notice, text=b.text, pdf_bytes=b.scanned, source=src,
                              url=b.notice_url, link_text=job.get("title", ""))
         if data is None:
-            return
+            return True
         job["docs"] = b.docs
+        if data.get("doc_type") in ("recruitment", "deputation") and data.get("posts"):
+            # Fresh read of the whole notice: refresh posts and pay levels too (checked against the text).
+            fresh = build_job(data, source=src, notice_url=job["notice_url"], page_url=job.get("page_url") or url,
+                              link_text=job.get("title", ""))
+            if fresh["posts"]:
+                verify_pay_levels(fresh, b.text, bool(b.scanned))
+                job.update({k: fresh[k] for k in ("posts", "pay_level_min", "pay_level_max", "total_vacancies")})
+                if fresh.get("eligible_levels"):
+                    job["eligible_levels"] = fresh["eligible_levels"]
         self.store.put_job(job)
         new_date = data.get("last_date") or (data.get("corrigendum") or {}).get("new_last_date")
         if new_date:
             ext_doc = data.get("extension_doc_url") or next((u for u in b.docs if u not in known), b.notice_url)
             self.apply_corrigendum(src, dict(data, last_date=new_date), ext_doc, b.text, bool(b.scanned),
                                    job.get("page_url"), Link(url, job.get("title", ""), ""), target=job, score=1.0)
+        return True
 
     def _apply_page_shows_later_date(self, job: dict) -> str | None:
         """Look at the apply page for a 'last date' later than ours (common silent extension)."""
@@ -600,7 +764,8 @@ class Nightly:
                     self.store.put_job(job)
                     continue
             # New extension / corrigendum PDFs on the job's own page (checked before expiry decisions).
-            if status in ("live", "awaiting_extension_check", "pending_review") and job.get("detail_url"):
+            if status in ("live", "awaiting_extension_check", "pending_review") and job.get("detail_url") \
+                    and job["id"] not in self._watched:
                 try:
                     self._watch_detail_page(job)
                 except Exception as e:

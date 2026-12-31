@@ -96,11 +96,11 @@ def run(store, pg, ai, today=TODAY):
     n = Nightly(store, CFG, ai, fetcher=FakeFetcher(pg), today=today)
     real = n._read_document
 
-    def read(url, src):
+    def read(url, src, prefer_new=None):
         if url in pg and url.endswith(".pdf"):
             return Bundle(notice_url=url, docs=[url], parts=[pg[url]])
         if url in pg:
-            return real(url, src)
+            return real(url, src, prefer_new=prefer_new)
         return Bundle(notice_url=url, error="404")
     n._read_document = read
     return n.run()
@@ -232,7 +232,7 @@ DOS_PAGE_1 = """<h1>Application for the posts of Group-A and Group-B</h1><p>Adve
 <a href="/pdf/Deputation_advertisement_15102026.pdf">Bilingual Advertisement</a>"""
 DOS_PAGE_2 = DOS_PAGE_1 + """<a href="/pdf/Extension_of_last_date_06112026.pdf">Extension: Circular</a>"""
 ADVT = ("Government of India, Department of Space. No. A.26011/1/2025-I dated 15.10.2026. Filling up of posts on "
-        "deputation basis. Applications should reach within 30 days from the date of issue of this circular. "
+        "deputation basis. Section Officer (2 posts) in Level 8 of the Pay Matrix. Applications should reach within 30 days from the date of issue of this circular. "
         + "Eligibility details. " * 40)
 EXT = ("Department of Space. No. A.26011/1/2025-I (Vol.II) dated 06.11.2026. The last date for receipt of "
        "applications is extended up to 30.11.2026. " + "Other terms unchanged. " * 30)
@@ -365,3 +365,151 @@ def test_photo_filter_keeps_only_free_landscape_non_logo():
     got = images.search(S(), "x")
     assert [g["title"] for g in got] == ["File:Train.jpg", "File:Parade.jpg"]
     assert got[0]["credit"].startswith("Someone · CC BY-SA 4.0")
+
+
+# ---------------- Dec 2026 fixes: same advert number, late extensions, FAQs, pay levels ----------------
+ESIC_LIST = """<table>
+<tr><td>Walk-in interview on 16.12.2026 for Contractual Specialists and Senior Residents, ESIC Hospital Kolhapur</td>
+<td>05/12/2026</td><td><a href="/docs/kolhapur.pdf">Advertisement No 03/2026</a></td></tr>
+<tr><td>Recruitment of Faculty and Senior Residents on contractual basis, ESIC MCH Sanathnagar Hyderabad</td>
+<td>23/12/2026</td><td><a href="/docs/hyderabad.pdf">Advertisement No 03/2026</a></td></tr>
+<tr><td>FAQs on recruitment of Senior Residents 2026</td><td>20/12/2026</td><td><a href="/docs/faq.pdf">FAQ</a></td></tr>
+</table>"""
+KOL = ("Advertisement No 03/2026 ESIC Hospital Kolhapur. Walk in interview on 16.12.2026 for Specialist and Senior "
+       "Resident. " + "Details. " * 40)
+HYD = ("Advertisement No: 03/2026 ESIC Medical College Hospital Sanathnagar Hyderabad. Walk-in Interview "
+       "04-01-27 to 08-01-27 for Faculty and Senior Residents. Last interview 08.01.2027. " + "Details. " * 40)
+AI_KOL = {"doc_type": "recruitment", "title": "Contractual Specialist and Senior Resident – 22 posts",
+          "organisation": "ESIC", "advt_no": "03/2026", "location": "ESIC Hospital, Kolhapur, Maharashtra",
+          "posts": [{"name": "Specialist", "vacancies": 8}, {"name": "Senior Resident", "vacancies": 14}],
+          "last_date": "2026-12-16", "evidence": {"last_date_text": "Walk in interview on 16.12.2026"},
+          "confidence": 0.95}
+AI_HYD = {"doc_type": "recruitment", "title": "Faculty and Senior Residents on contractual basis",
+          "organisation": "ESIC", "advt_no": "03/2026", "location": "ESIC Medical College Hospital, Sanathnagar, Hyderabad",
+          "posts": [{"name": "Professor", "vacancies": 9}, {"name": "Senior Resident", "vacancies": 30}],
+          "last_date": "2027-01-08", "evidence": {"last_date_text": "Last interview 08.01.2027"}, "confidence": 0.95}
+
+
+def test_same_advert_number_from_two_offices_is_two_jobs():
+    pg = {"https://www.isro.gov.in": HOME, "https://www.isro.gov.in/Careers.html": ESIC_LIST,
+          "https://www.isro.gov.in/docs/kolhapur.pdf": KOL, "https://www.isro.gov.in/docs/hyderabad.pdf": HYD,
+          "https://www.isro.gov.in/docs/faq.pdf": "FAQ " * 100}
+    ai = FakeAI({"https://www.isro.gov.in/docs/kolhapur.pdf": AI_KOL,
+                 "https://www.isro.gov.in/docs/hyderabad.pdf": AI_HYD})
+    st = new_store()
+    run(st, pg, ai, today=date(2026, 12, 10))
+    jobs = list(st.jobs.values())
+    assert len(jobs) == 2, [j["title"] for j in jobs]
+    assert not any(j.get("pending_extension") for j in jobs)
+    assert {j["last_date"] for j in jobs} == {"2026-12-16", "2027-01-08"}
+    assert ai.calls == 2                      # the FAQ link was never sent to the AI
+
+
+def test_old_wrong_extension_is_repaired_and_other_advert_read_again():
+    st = new_store()
+    from govjob.verify import legacy_job_id
+    jid = legacy_job_id("isro", "03/2026", "https://www.isro.gov.in/docs/kolhapur.pdf", "x")
+    st.jobs[jid] = {"id": jid, "source_id": "isro", "title": AI_KOL["title"], "advt_no": "03/2026",
+                    "location": AI_KOL["location"], "notice_url": "https://www.isro.gov.in/docs/kolhapur.pdf",
+                    "last_date": "2026-12-16", "status": "pending_review", "first_seen": "2026-12-06T00:00:00+00:00",
+                    "review_reasons": ["Possible date extension to 2027-01-08 (listed again with a later last date, "
+                                       "match 100%, date not cross-checked)"],
+                    "pending_extension": {"to": "2027-01-08", "notice_url": "https://www.isro.gov.in/docs/hyderabad.pdf"}}
+    pg = {"https://www.isro.gov.in": HOME, "https://www.isro.gov.in/Careers.html": ESIC_LIST,
+          "https://www.isro.gov.in/docs/kolhapur.pdf": KOL, "https://www.isro.gov.in/docs/hyderabad.pdf": HYD}
+    # Both links were already "seen" on the earlier, buggy night.
+    from govjob.extract import Link
+    st.seen["isro"] = [Link(u, t, "").key for u, t in [("https://www.isro.gov.in/docs/kolhapur.pdf", "Advertisement No 03/2026"),
+                                                       ("https://www.isro.gov.in/docs/hyderabad.pdf", "Advertisement No 03/2026")]]
+    ai = FakeAI({"https://www.isro.gov.in/docs/kolhapur.pdf": AI_KOL, "https://www.isro.gov.in/docs/hyderabad.pdf": AI_HYD})
+    run(st, pg, ai, today=date(2026, 12, 10))
+    kol = st.jobs[jid]
+    assert not kol.get("pending_extension") and not kol["review_reasons"], kol
+    hyd = [j for j in st.jobs.values() if j["id"] != jid]
+    assert len(hyd) == 1 and hyd[0]["last_date"] == "2027-01-08"
+    assert any(e["code"] == "EXTENSIONS_REPAIRED" for e in st.errors.values())
+
+
+EXT2 = ("Department of Space. No. A.26011/1/2025-I (Vol.III) dated 16.12.2026. The last date for receipt of "
+        "applications is further extended up to 31.01.2027. " + "Other terms unchanged. " * 30)
+AI_DEP_EXT2 = dict(AI_DEP, last_date="2027-01-31", extended=True, original_last_date="2026-11-30",
+                   extension_doc_url="https://www.isro.gov.in/pdf/Extension_31012027.pdf",
+                   evidence={"last_date_text": "further extended up to 31.01.2027"})
+
+
+class BundleAI2(BundleAI):
+    def extract_notice(self, *, text, pdf_bytes, source, url, link_text):
+        self.calls += 1
+        if "31.01.2027" in text:
+            return AI_DEP_EXT2
+        return AI_DEP_EXT if "extended up to 30.11.2026" in text else AI_DEP
+
+
+def run_dos2(store, page, today, monkeypatch, ai=None, extra=None):
+    import govjob.pipeline as pl
+    monkeypatch.setattr(pl, "pdf_to_text", lambda b: b[5:].decode())
+    pg = dos_pages(page)
+    pg.update(extra or {})
+    n = Nightly(store, DOS_CFG, ai or BundleAI2({}), fetcher=PdfFetcher(pg), today=today)
+    return n.run()
+
+
+def test_late_extension_reopens_a_closed_job(monkeypatch):
+    """The reported ISRO case: closed after 30 Nov, then extended to 31 Jan on the same page."""
+    st = new_store()
+    run_dos2(st, DOS_PAGE_2, date(2026, 11, 26), monkeypatch)
+    for d in range(1, 6):
+        run_dos2(st, DOS_PAGE_2, date(2026, 11, 30) + timedelta(days=d), monkeypatch)
+    j = next(iter(st.jobs.values()))
+    assert j["status"] == "closed", j["status"]
+    page3 = DOS_PAGE_2 + """<a href="/pdf/Extension_31012027.pdf">Further extension of last date</a>"""
+    run_dos2(st, page3, date(2026, 12, 18), monkeypatch,
+             extra={"https://www.isro.gov.in/pdf/Extension_31012027.pdf": EXT2})
+    j = next(iter(st.jobs.values()))
+    assert j["status"] == "live" and j["last_date"] == "2027-01-31", (j["status"], j["last_date"], j.get("review_reasons"))
+
+
+def test_extension_checked_before_new_notices_when_ai_allowance_is_small(monkeypatch):
+    from govjob.ai import QuotaExhausted
+
+    class OneCallAI(BundleAI2):
+        def extract_notice(self, **kw):
+            if self.calls >= 1:
+                raise QuotaExhausted("daily limit")
+            return super().extract_notice(**kw)
+    st = new_store()
+    run_dos2(st, DOS_PAGE_2, date(2026, 11, 26), monkeypatch)
+    page3 = DOS_PAGE_2 + """<a href="/pdf/Extension_31012027.pdf">Further extension of last date</a>"""
+    careers = DOS_CAREERS.replace("</table>", "".join(
+        f'<tr><td>New recruitment notice {i} dated 10.12.2026</td><td><a href="/pdf/new{i}.pdf">Advertisement</a></td></tr>'
+        for i in range(5)) + "</table>")
+    extra = {"https://www.isro.gov.in/pdf/Extension_31012027.pdf": EXT2, "https://www.isro.gov.in/Careers.html": careers}
+    extra.update({f"https://www.isro.gov.in/pdf/new{i}.pdf": "Recruitment. " * 50 for i in range(5)})
+    run_dos2(st, page3, date(2026, 11, 28), monkeypatch, ai=OneCallAI({}), extra=extra)
+    j = next(j for j in st.jobs.values() if j["kind"] == "deputation")
+    assert j["last_date"] == "2027-01-31", j["last_date"]
+
+
+def test_pay_level_kept_only_if_written_for_the_post():
+    from govjob.verify import verify_pay_levels
+    job = {"posts": [{"name": "Section Officer", "pay_level": 8, "pay_text": None},
+                     {"name": "Assistant", "pay_level": 6, "pay_text": "Level 7 in Pay Matrix"},
+                     {"name": "UDC", "pay_level": 5, "pay_text": None}]}
+    text = ("Section Officer – Level 8 of Pay Matrix. Assistant – Level 7. Officers holding analogous posts "
+            "or with 5 years regular service in Level 6 may apply.")
+    reasons = verify_pay_levels(job, text, scanned=False)
+    assert [p["pay_level"] for p in job["posts"]] == [8, 7, None]
+    assert job["pay_level_min"] == 7 and job["pay_level_max"] == 8 and "UDC" in reasons[0]
+
+
+def test_generic_advert_numbers():
+    from govjob.verify import is_generic_advt
+    assert is_generic_advt("03/2026") and is_generic_advt("Advt No. 1/2026-27") and is_generic_advt("Advertisement No: 03/2026")
+    assert not is_generic_advt("ISRO:ICRB:01(EMC):2026") and not is_generic_advt("A.26011/1/2025-I")
+
+
+def test_apply_link_without_https_is_accepted():
+    from govjob.verify import build_job
+    j = build_job(dict(AI_ADVT, apply_url="www.isro.gov.in/apply"), source=SRC, notice_url="https://www.isro.gov.in/a.pdf",
+                  page_url="https://www.isro.gov.in", link_text="x")
+    assert j["apply_url"] == "https://www.isro.gov.in/apply"

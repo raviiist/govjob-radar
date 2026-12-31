@@ -63,7 +63,8 @@ JSON keys:
 "doc_type": "recruitment" | "deputation" | "corrigendum" | "result" | "admit_card" | "other"
    - Use "other" for anything that does not invite applications for specific posts: competitions, quizzes,
      scholarships, recruitment/exam CALENDARS, job portals or links to portals, exam schedules, syllabi,
-     answer keys, results, lists of selected candidates, tenders, internships without posts.
+     answer keys, results, lists of selected candidates, tenders, internships without posts, FAQs,
+     instructions / guidelines for candidates, user manuals, interview schedules, press notes.
    - "deputation": posts to be filled on deputation / absorption / short-term contract from serving
      government employees ("through proper channel", "officers holding analogous posts").
    - "corrigendum": a change to an earlier advertisement (date extension, re-opening, change in posts).
@@ -75,6 +76,10 @@ JSON keys:
 "state": state name if a state government post, else null
 "sector": one of {sectors}
 "posts": [{{"name": str, "vacancies": int|null, "pay_level": int|null (7th CPC level 1-18), "pay_text": str|null, "qualification": str|null}}]
+   - "pay_level" is the level OF THAT POST as written next to it ("Level 7 in Pay Matrix", "Pay Level-10").
+     Do NOT use the levels of officers who are ELIGIBLE to apply (e.g. "officers holding Level 6 with 5 years'
+     regular service") — put those in "eligible_levels". Different posts usually have different levels; give
+     each post its own. If the level for a post is not written, use null. "pay_text": copy the pay wording verbatim.
 "total_vacancies": int|null
 "min_qualification": one of {quals}
 "qualification_summary": one short line
@@ -88,10 +93,11 @@ JSON keys:
    - from "issue": from_date = the circular's issue date. from "publication": from_date only if the publication date is written.
 "extended": true|false, "original_last_date": "YYYY-MM-DD"|null, "extension_doc_url": str|null
 "apply_url": str|null  (only if written in the document)
-"location": str|null
+"location": str|null  (the exact office / unit AND city that issued the notice, e.g. "ESIC Hospital, Kolhapur")
 "how_to_apply": one or two short sentences|null
 "summary": two short plain-English sentences for a job seeker (always English)
-"deputation_tenure": str|null, "eligible_cadre": str|null  (deputation only)
+"deputation_tenure": str|null, "eligible_cadre": str|null, "eligible_levels": str|null  (deputation only;
+   eligible_levels = the levels/pay of officers who may apply, verbatim and short)
 "corrigendum": {{"refers_to_advt_no": str|null, "refers_to_title": str|null, "new_last_date": "YYYY-MM-DD"|null, "old_last_date": "YYYY-MM-DD"|null, "what_changed": str|null}} | null
 "evidence": {{"last_date_text": verbatim text that states the (latest) last date, or null,
               "advt_no_text": verbatim text containing the advertisement number, or null}}

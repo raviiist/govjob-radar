@@ -24,6 +24,13 @@ SKIP_WORDS = re.compile(
 # Pages that are never vacancy listings (checked on the page address and link text).
 NON_JOB_PAGES = re.compile(r"supplier|vendor|tender|investor|shareholder|procurement|e-?auction|press-?release|"
                            r"media|gallery|annual-?report|csr", re.IGNORECASE)
+# Never vacancy notices, whatever else the link says (saves the small free AI allowance).
+NEVER_NOTICE = re.compile(
+    r"\bfaqs?\b|frequently asked|question bank|user manual|help ?desk|press note|pre-?litigation|caveat|"
+    r"selection list|merit list|provisional list|answer key|admit card|e-?admit|call letter|\bresults?\b|"
+    r"document verification|interview (schedule|programme|program)|opt-?out|withdrawal of application|"
+    r"rejection (list|notice)|objection|syllabus|cut[- ]?off|exam (date|calendar|city)|"
+    r"instructions? (to|for) (the )?candidates|draft .{0,40}rules", re.IGNORECASE)
 CORRIGENDUM_WORDS = re.compile(r"corrigendum|addendum|extension|extended|extend|revised|re-?open|शुद्धिपत्र",
                                re.IGNORECASE)
 LISTING_WORDS = re.compile(
@@ -78,6 +85,9 @@ def candidate_notices(links: list[Link], today: date, max_age_days: int) -> list
     for l in links:
         blob = f"{l.text} {l.context}"
         if not JOB_WORDS.search(blob):
+            continue
+        if (NEVER_NOTICE.search(l.text) or NEVER_NOTICE.search(l.url.rsplit("/", 1)[-1])) \
+                and not re.search(r"extension|extended|last date", l.text, re.I):
             continue
         if SKIP_WORDS.search(l.text) and not CORRIGENDUM_WORDS.search(l.text):
             continue
